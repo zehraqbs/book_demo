@@ -1,0 +1,39 @@
+# Environment variables
+.env
+.env.local
+
+# Service account credentials
+*.json
+mimetic-maxim-484811-b1-a1183d928c29.json
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+env/
+venv/
+ENV/
+env.bak/
+venv.bak/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Streamlit
+.streamlit/
+
+# Logs
+*.log
+chatbot.log
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Virtual environment
+myenv/

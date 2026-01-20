@@ -1,0 +1,326 @@
+import streamlit as st
+from datetime import datetime
+import sys
+import os
+
+# Add current directory to path
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+try:
+    from calendar_service import CalendarService
+    from chatbot_brain import ChatbotBrain
+    from config import SERVICES
+    
+    IMPORTS_OK = True
+except Exception as e:
+    IMPORTS_OK = False
+    ERROR_MSG = str(e)
+
+# Simple professional page config
+st.set_page_config(
+    page_title="Consulting Assistant",
+    page_icon="💼",
+    layout="centered"
+)
+
+# Clean, minimal CSS
+st.markdown("""
+<style>
+    /* Remove default padding/margins */
+    .main .block-container {
+        padding-top: 1rem;
+        padding-bottom: 1rem;
+    }
+    
+    /* Chat container */
+    .chat-container {
+        padding: 0.5rem 0;
+        margin-bottom: 1rem;
+    }
+    
+    /* Simple message bubbles */
+    .user-message {
+        background-color: #007AFF;
+        color: white;
+        padding: 0.75rem 1rem;
+        border-radius: 18px 18px 4px 18px;
+        margin: 0.5rem 0 0.5rem auto;
+        max-width: 70%;
+        word-wrap: break-word;
+        line-height: 1.5;
+    }
+    
+    .bot-message {
+        background-color: #F2F2F7;
+        color: #1D1D1F;
+        padding: 0.75rem 1rem;
+        border-radius: 18px 18px 18px 4px;
+        margin: 0.5rem auto 0.5rem 0;
+        max-width: 70%;
+        word-wrap: break-word;
+        border: 1px solid #E5E5EA;
+        line-height: 1.5;
+    }
+    
+    /* Simple header */
+    .header {
+        text-align: center;
+        padding-bottom: 1rem;
+        margin-bottom: 1rem;
+        border-bottom: 1px solid #E5E5EA;
+    }
+    
+    .header h2 {
+        color: #1D1D1F;
+        margin-bottom: 0.25rem;
+    }
+    
+    .header p {
+        color: #666;
+        margin: 0;
+    }
+    
+    /* Service buttons */
+    .service-btn {
+        border: 2px solid #007AFF;
+        border-radius: 10px;
+        padding: 0.75rem;
+        margin: 0.5rem 0;
+        text-align: center;
+        background: white;
+        transition: all 0.2s;
+    }
+    
+    .service-btn:hover {
+        background: #F2F2F7;
+    }
+    
+    /* Time slot buttons */
+    .time-btn {
+        border: 1px solid #C7C7CC;
+        border-radius: 8px;
+        padding: 0.5rem;
+        margin: 0.25rem;
+        background: white;
+        width: 100%;
+        text-align: center;
+    }
+    
+    .time-btn:hover {
+        background: #F2F2F7;
+        border-color: #007AFF;
+    }
+    
+    /* Status badges */
+    .status-badge {
+        display: inline-block;
+        padding: 0.25rem 0.75rem;
+        background: #34C759;
+        color: white;
+        border-radius: 12px;
+        font-size: 0.85rem;
+        margin-right: 0.5rem;
+    }
+    
+    /* Fix for bullet points */
+    .bot-message ul {
+        margin: 0.5rem 0;
+        padding-left: 1.5rem;
+    }
+    
+    .bot-message li {
+        margin: 0.25rem 0;
+    }
+</style>
+""", unsafe_allow_html=True)
+
+# Check imports
+if not IMPORTS_OK:
+    st.error(f"Import Error: {ERROR_MSG}")
+    st.stop()
+
+# Initialize session state
+if 'messages' not in st.session_state:
+    st.session_state.messages = []
+if 'state' not in st.session_state:
+    st.session_state.state = 'greeting'
+if 'booking' not in st.session_state:
+    st.session_state.booking = {}
+if 'calendar' not in st.session_state:
+    try:
+        st.session_state.calendar = CalendarService()
+    except Exception as e:
+        st.error(f"Calendar error: {e}")
+        st.session_state.calendar = None
+
+if 'chatbot' not in st.session_state:
+    try:
+        st.session_state.chatbot = ChatbotBrain()
+    except Exception as e:
+        st.error(f"Chatbot error: {e}")
+        st.session_state.chatbot = None
+
+# FIXED: Use proper HTML header instead of markdown
+st.markdown("""
+<div class="header">
+    <h2>💼 Consulting Assistant</h2>
+    <p>Book meetings and get expert advice</p>
+</div>
+""", unsafe_allow_html=True)
+
+# Status indicators
+col1, col2 = st.columns(2)
+with col1:
+    st.markdown(f"<div class='status-badge'>🤖 AI: {'✅ Ready' if st.session_state.chatbot else '❌ Offline'}</div>", unsafe_allow_html=True)
+with col2:
+    st.markdown(f"<div class='status-badge'>📅 Calendar: {'✅ Connected' if st.session_state.calendar else '❌ Offline'}</div>", unsafe_allow_html=True)
+
+# Main chat area - Simple container
+with st.container():
+    st.markdown('<div class="chat-container">', unsafe_allow_html=True)
+    
+    # Initial greeting
+    if not st.session_state.messages:
+        # FIXED: Use HTML for bullet points instead of markdown
+        greeting = """
+        Hello! I'm here to help you book consultations and answer questions about our services.<br><br>
+        You can:<br>
+        <ul>
+        <li>Book a meeting with an expert</li>
+        <li>Learn about our services</li>
+        <li>Get quick answers to your questions</li>
+        </ul>
+        <br>
+        What would you like to do?
+        """
+        st.session_state.messages.append({"role": "assistant", "content": greeting})
+
+    # Display messages
+    for msg in st.session_state.messages:
+        css_class = "user-message" if msg["role"] == "user" else "bot-message"
+        # FIXED: Allow HTML rendering for proper line breaks and bullet points
+        st.markdown(f'<div class="{css_class}">{msg["content"]}</div>', unsafe_allow_html=True)
+    
+    st.markdown('</div>', unsafe_allow_html=True)  # Close chat container
+
+# Service selection
+if st.session_state.state == 'service_selection':
+    st.markdown("**Select a service:**")
+    
+    cols = st.columns(2)
+    for idx, (key, info) in enumerate(SERVICES.items()):
+        with cols[idx % 2]:
+            if st.button(
+                f"{info['emoji']} {info['name']}\n⏱️ {info['duration']} min",
+                key=f"service_{key}",
+                use_container_width=True
+            ):
+                st.session_state.booking['service'] = key
+                st.session_state.state = 'collect_info'
+                st.session_state.messages.append({"role": "user", "content": f"Select {info['name']}"})
+                # FIXED: Use HTML line breaks
+                st.session_state.messages.append({"role": "assistant", "content": f"Great! Selected {info['name']}.<br><br>What's your name?"})
+                st.rerun()
+
+# Time slot selection
+if st.session_state.state == 'time_selection':
+    st.markdown("**Available time slots:**")
+    
+    slots = st.session_state.booking.get('slots', [])
+    
+    if slots:
+        # Group by day for better organization
+        days = {}
+        for slot in slots[:12]:  # Show max 12 slots
+            dt = datetime.fromisoformat(slot['start'])
+            day = dt.strftime("%b %d")
+            time = dt.strftime("%I:%M %p")
+            
+            if day not in days:
+                days[day] = []
+            days[day].append((time, slot))
+        
+        for day, times in days.items():
+            st.markdown(f"**{day}**")
+            cols = st.columns(3)
+            for idx, (time, slot) in enumerate(times):
+                with cols[idx % 3]:
+                    if st.button(time, key=f"slot_{slot['start']}", use_container_width=True):
+                        st.session_state.booking['selected_slot'] = slot
+                        st.session_state.messages.append({"role": "user", "content": f"Select {time} on {day}"})
+                        
+                        # Create booking
+                        if st.session_state.calendar:
+                            result = st.session_state.calendar.create_booking(st.session_state.booking)
+                            
+                            if result['success']:
+                                service = SERVICES[st.session_state.booking['service']]
+                                # FIXED: Use HTML for multi-line confirmation
+                                confirm = f"""✅ <strong>Booking confirmed!</strong><br><br>
+<strong>Details:</strong><br>
+• Service: {service['name']}<br>
+• Time: {datetime.fromisoformat(slot['start']).strftime("%A, %B %d at %I:%M %p")}<br>
+• Duration: {service['duration']} minutes<br>
+• Email: {st.session_state.booking.get('email', 'N/A')}<br><br>
+You'll receive a calendar invitation shortly."""
+                                st.session_state.messages.append({"role": "assistant", "content": confirm})
+                            else:
+                                st.session_state.messages.append({"role": "assistant", "content": f"Sorry, booking failed: {result.get('error', 'Unknown error')}"})
+                        
+                        st.session_state.state = 'greeting'
+                        st.session_state.booking = {}
+                        st.rerun()
+    else:
+        st.info("No available slots. Please check back later.")
+
+# Chat input
+prompt = st.chat_input("Type your message...")
+
+if prompt:
+    # Add user message
+    st.session_state.messages.append({"role": "user", "content": prompt})
+    
+    # Get chatbot response
+    if st.session_state.chatbot:
+        with st.spinner("Thinking..."):
+            response = st.session_state.chatbot.process_message(
+                prompt,
+                st.session_state.state,
+                st.session_state.booking
+            )
+        
+        # Update state
+        st.session_state.state = response['next_state']
+        
+        # Update booking data
+        if 'booking_data' in response:
+            st.session_state.booking.update(response['booking_data'])
+        
+        # Fetch time slots if needed
+        if response['next_state'] == 'time_selection' and st.session_state.calendar:
+            service = SERVICES[st.session_state.booking['service']]
+            slots = st.session_state.calendar.get_available_slots(
+                days_ahead=7,
+                slot_duration=service['duration']
+            )
+            st.session_state.booking['slots'] = slots
+        
+        # Add bot response - convert markdown to HTML if needed
+        bot_response = response['message']
+        # Convert markdown bullet points to HTML
+        if "•" in bot_response or "* " in bot_response:
+            # Simple conversion for bullet points
+            bot_response = bot_response.replace("\n• ", "\n<li>")
+            bot_response = bot_response.replace("\n* ", "\n<li>")
+            if "<li>" in bot_response:
+                bot_response = bot_response.replace("\n", "<br>")
+        
+        st.session_state.messages.append({"role": "assistant", "content": bot_response})
+    else:
+        st.session_state.messages.append({"role": "assistant", "content": "Chatbot is currently unavailable."})
+    
+    st.rerun()
+
+# Simple footer
+st.markdown("---")
+st.caption("💡 Tip: Say 'book a meeting' to get started • 📧 Contact: support@consulting.com")
