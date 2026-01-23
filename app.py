@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 try:
     from calendar_service import CalendarService
     from chatbot_brain import ChatbotBrain
-    from config import SERVICES
+    from config import SERVICES, CALENDAR_MAPPING
     
     IMPORTS_OK = True
 except Exception as e:
@@ -148,10 +148,25 @@ if 'booking' not in st.session_state:
     st.session_state.booking = {}
 if 'calendar' not in st.session_state:
     try:
-        st.session_state.calendar = CalendarService()
+        # Don't initialize a specific calendar - we have multiple
+        # Just verify that calendar services CAN be created
+        st.session_state.calendar_service_cache = {}
+        st.session_state.current_calendar = None
+        
+        # Test connection to verify credentials work
+        test_mapping = CALENDAR_MAPPING['xource']
+        test_cal = CalendarService(
+            calendar_id=test_mapping['calendar_id'],
+            credentials_file=test_mapping['credentials_file']
+        )
+        
+        # If test succeeds, set calendar status to True
+        st.session_state.calendar = test_cal.service is not None
+        
     except Exception as e:
         st.error(f"Calendar error: {e}")
-        st.session_state.calendar = None
+        st.session_state.calendar = False
+        st.session_state.current_calendar = None
 
 if 'chatbot' not in st.session_state:
     try:
@@ -169,12 +184,14 @@ st.markdown("""
 """, unsafe_allow_html=True)
 
 # Status indicators
+# Status indicators
 col1, col2 = st.columns(2)
 with col1:
     st.markdown(f"<div class='status-badge'>🤖 AI: {'✅ Ready' if st.session_state.chatbot else '❌ Offline'}</div>", unsafe_allow_html=True)
 with col2:
-    st.markdown(f"<div class='status-badge'>📅 Calendar: {'✅ Connected' if st.session_state.calendar else '❌ Offline'}</div>", unsafe_allow_html=True)
-
+    # Show calendar status based on whether credentials are working
+    calendar_status = '✅ Connected' if st.session_state.get('calendar') else '❌ Offline'
+    st.markdown(f"<div class='status-badge'>📅 Calendar: {calendar_status}</div>", unsafe_allow_html=True)
 # Main chat area - Simple container
 with st.container():
     st.markdown('<div class="chat-container">', unsafe_allow_html=True)
@@ -203,6 +220,33 @@ with st.container():
     
     st.markdown('</div>', unsafe_allow_html=True)  # Close chat container
 
+# Add this function right before the service selection logic
+def get_calendar_for_service(service_key):
+    """
+    Get calendar service for a specific service
+    Uses caching to avoid repeated initialization
+    """
+    if service_key not in st.session_state.get('calendar_service_cache', {}):
+        # Get calendar type for this service
+        service_info = SERVICES[service_key]
+        calendar_type = service_info.get('calendar_type', 'xource')
+        
+        # Get calendar ID from mapping
+        mapping = CALENDAR_MAPPING[calendar_type]
+        
+        # Create new calendar service
+        calendar_service = CalendarService(
+            calendar_id=mapping['calendar_id'],
+            credentials_file=mapping['credentials_file'])
+        
+        
+        # Cache it
+        if 'calendar_service_cache' not in st.session_state:
+            st.session_state.calendar_service_cache = {}
+        st.session_state.calendar_service_cache[service_key] = calendar_service
+    
+    return st.session_state.calendar_service_cache[service_key]
+
 # Service selection
 if st.session_state.state == 'service_selection':
     st.markdown("**Select a service:**")
@@ -216,6 +260,7 @@ if st.session_state.state == 'service_selection':
                 use_container_width=True
             ):
                 st.session_state.booking['service'] = key
+                st.session_state.current_calendar = get_calendar_for_service(key)
                 st.session_state.state = 'collect_info'
                 st.session_state.messages.append({"role": "user", "content": f"Select {info['name']}"})
                 # FIXED: Use HTML line breaks
@@ -223,7 +268,8 @@ if st.session_state.state == 'service_selection':
                 st.rerun()
 
 # Time slot selection
-if st.session_state.state == 'time_selection':
+# Time slot selection
+if st.session_state.state == 'time_selection' and st.session_state.current_calendar:
     st.markdown("**Available time slots:**")
     
     slots = st.session_state.booking.get('slots', [])
@@ -248,30 +294,41 @@ if st.session_state.state == 'time_selection':
                     if st.button(time, key=f"slot_{slot['start']}", use_container_width=True):
                         st.session_state.booking['selected_slot'] = slot
                         st.session_state.messages.append({"role": "user", "content": f"Select {time} on {day}"})
-                        
-                        # Create booking
-                        if st.session_state.calendar:
-                            result = st.session_state.calendar.create_booking(st.session_state.booking)
+
+                        # Create booking using the current calendar
+                        if st.session_state.get('current_calendar'):
+                            has_conflict = st.session_state.current_calendar.check_conflict(
+                                slot['start'], 
+                                slot['end']
+                            )
                             
+                            if has_conflict:
+                                st.session_state.messages.append({
+                                    "role": "assistant", 
+                                    "content": "⚠️ Sorry, this slot was just booked by someone else. Please select another time."
+                                })
+                                st.rerun()
+                            result = st.session_state.current_calendar.create_booking(st.session_state.booking)
+
                             if result['success']:
                                 service = SERVICES[st.session_state.booking['service']]
-                                # FIXED: Use HTML for multi-line confirmation
                                 confirm = f"""✅ <strong>Booking confirmed!</strong><br><br>
 <strong>Details:</strong><br>
-• Service: {service['name']}<br>
-• Time: {datetime.fromisoformat(slot['start']).strftime("%A, %B %d at %I:%M %p")}<br>
-• Duration: {service['duration']} minutes<br>
-• Email: {st.session_state.booking.get('email', 'N/A')}<br><br>
+- Service: {service['name']}<br>
+- Time: {datetime.fromisoformat(slot['start']).strftime("%A, %B %d at %I:%M %p")}<br>
+- Duration: {service['duration']} minutes<br>
+- Email: {st.session_state.booking.get('email', 'N/A')}<br><br>
 You'll receive a calendar invitation shortly."""
                                 st.session_state.messages.append({"role": "assistant", "content": confirm})
                             else:
                                 st.session_state.messages.append({"role": "assistant", "content": f"Sorry, booking failed: {result.get('error', 'Unknown error')}"})
-                        
+
                         st.session_state.state = 'greeting'
                         st.session_state.booking = {}
                         st.rerun()
     else:
-        st.info("No available slots. Please check back later.")
+        # Only show this message if there are genuinely no slots
+        st.warning("No available slots found. Please try again later or contact support.")
 
 # Chat input
 prompt = st.chat_input("Type your message...")
@@ -297,13 +354,23 @@ if prompt:
             st.session_state.booking.update(response['booking_data'])
         
         # Fetch time slots if needed
-        if response['next_state'] == 'time_selection' and st.session_state.calendar:
-            service = SERVICES[st.session_state.booking['service']]
-            slots = st.session_state.calendar.get_available_slots(
-                days_ahead=7,
-                slot_duration=service['duration']
-            )
-            st.session_state.booking['slots'] = slots
+        # Fetch time slots if needed
+        if response['next_state'] == 'time_selection':
+            # Get the calendar for the selected service
+            if 'service' in st.session_state.booking:
+                service_key = st.session_state.booking['service']
+                service = SERVICES[service_key]
+
+                # Get the appropriate calendar for this service
+                current_cal = get_calendar_for_service(service_key)
+                st.session_state.current_calendar = current_cal
+
+                # Fetch slots from the correct calendar
+                slots = current_cal.get_available_slots(
+                    days_ahead=7,
+                    slot_duration=service['duration']
+                )
+                st.session_state.booking['slots'] = slots
         
         # Add bot response - convert markdown to HTML if needed
         bot_response = response['message']

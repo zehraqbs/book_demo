@@ -15,6 +15,24 @@ CALENDAR_ID = os.getenv('CALENDAR_ID')
 SCOPES = ['https://www.googleapis.com/auth/calendar']
 TIMEZONE = 'Asia/Karachi'
 
+# ========== ADD THIS NEW SECTION ========== #
+# Multi-Calendar Mapping Configuration
+CALENDAR_MAPPING = {
+    'xource': {  # This matches your 'demo' service from SERVICES
+        'calendar_id': os.getenv('CALENDAR_ID'),  # Your original calendar
+        'owner': 'Zehra',
+        'credentials_file': SERVICE_ACCOUNT_FILE  # Original credentials
+    },
+    'versye': {  # New product - you'll need to add to SERVICES later
+        'calendar_id': os.getenv('CALENDAR_ID_SALEH'),  # Add to .env file
+        'owner': 'Saleh',
+        'credentials_file': os.getenv('SERVICE_ACCOUNT_FILE_SALEH')  # Optional separate creds
+    }
+}
+
+# Default calendar (for backward compatibility)
+DEFAULT_CALENDAR_ID = CALENDAR_MAPPING['xource']['calendar_id']
+
 # Groq API Configuration
 GROQ_API_KEY = os.getenv('GROQ_API_KEY')
 
@@ -28,26 +46,30 @@ BUSINESS_HOURS = {
 # Service Definitions
 # Structure: Easy to add new services or modify existing ones
 SERVICES = {
+    # Current services (for Xource product)
+    'xource_demo': {
+        'name': 'Xource Demo',
+        'description': 'Live demonstration of Xource product',
+        'duration': 60,
+        'emoji': '🎯',
+        'color': '3',
+        'calendar_type': 'xource'  # Books to Zehra's calendar
+    },
+    'versye_demo': {
+        'name': 'Versye Demo', 
+        'description': 'Live demonstration of Versye product',
+        'duration': 60,
+        'emoji': '🚀',
+        'color': '7',
+        'calendar_type': 'versye'  # Books to Saleh's calendar
+    },
     'consultation': {
         'name': 'Free Consultation',
-        'description': 'Initial consultation to discuss your needs and explore solutions',
-        'duration': 30,  # minutes
+        'description': 'Initial consultation to discuss your needs',
+        'duration': 30,
         'emoji': '💬',
-        'color': '2'  # Calendar color ID
-    },
-    'demo': {
-        'name': 'Product Demo',
-        'description': 'Live demonstration of our products and solutions',
-        'duration': 60,  # minutes
-        'emoji': '🎯',
-        'color': '3'
-    },
-    'expert': {
-        'name': 'Expert Discussion',
-        'description': 'In-depth discussion with domain experts and technical audit',
-        'duration': 90,  # minutes
-        'emoji': '👨‍💼',
-        'color': '5'
+        'color': '2',
+        'calendar_type': 'xource'  # Default to Xource team
     }
 }
 
