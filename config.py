@@ -36,6 +36,13 @@ DEFAULT_CALENDAR_ID = CALENDAR_MAPPING['xource']['calendar_id']
 # Groq API Configuration
 GROQ_API_KEY = os.getenv('GROQ_API_KEY')
 
+# Contact Storage Configuration
+CONTACT_STORAGE = {
+    'enabled': True,  # Set to False to disable contact storage
+    'type': 'google_sheets',  # Currently only supports google_sheets
+    'spreadsheet_id': os.getenv('CONTACT_SPREADSHEET_ID'),  # Add to .env file
+}
+
 # Business Hours Configuration
 BUSINESS_HOURS = {
     'start': 9,   # 9 AM

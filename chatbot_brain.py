@@ -1,12 +1,22 @@
 from groq import Groq
-from config import GROQ_API_KEY, SERVICES
+from config import GROQ_API_KEY, SERVICES, CONTACT_STORAGE
 import re
+
+# Import contact storage if enabled
+if CONTACT_STORAGE.get('enabled'):
+    try:
+        from contact_storage import ContactStorage
+    except ImportError:
+        print("Warning: contact_storage.py not found")
+        ContactStorage = None
+else:
+    ContactStorage = None
 
 class ChatbotBrain:
     """Handles chatbot conversation logic and AI responses"""
     
     def __init__(self):
-        """Initialize Groq AI client"""
+        """Initialize Groq AI client and contact storage"""
         try:
             self.client = Groq(api_key=GROQ_API_KEY)
             self.model = "llama-3.1-8b-instant"
@@ -14,6 +24,19 @@ class ChatbotBrain:
             print(f"Warning: Groq client initialization failed: {e}")
             self.client = None
             self.model = "llama-3.1-8b-instant"
+        
+        # Initialize contact storage
+        if CONTACT_STORAGE.get('enabled') and ContactStorage:
+            try:
+                self.contact_storage = ContactStorage(
+                    spreadsheet_id=CONTACT_STORAGE['spreadsheet_id']
+                )
+                print("✅ Contact storage initialized")
+            except Exception as e:
+                print(f"⚠️ Contact storage initialization failed: {e}")
+                self.contact_storage = None
+        else:
+            self.contact_storage = None
     
     def process_message(self, user_message, current_state, booking_data):
         """
@@ -31,7 +54,10 @@ class ChatbotBrain:
         
         # State machine logic
         if current_state == 'greeting':
-            return self._handle_greeting(user_message_lower)
+            return self._handle_greeting(user_message_lower, booking_data)
+        
+        elif current_state == 'collect_basic_info':
+            return self._handle_basic_info_collection(user_message, booking_data)
         
         elif current_state == 'service_selection':
             # This state is handled by buttons in UI
@@ -40,8 +66,8 @@ class ChatbotBrain:
                 'next_state': 'service_selection'
             }
         
-        elif current_state == 'collect_info':
-            return self._handle_info_collection(user_message, booking_data)
+        elif current_state == 'collect_booking_info':
+            return self._handle_booking_info_collection(user_message, booking_data)
         
         elif current_state == 'time_selection':
             # This state is handled by buttons in UI
@@ -51,34 +77,44 @@ class ChatbotBrain:
             }
         
         elif current_state == 'confirm_booking':
-            return self._handle_confirmation(user_message_lower)
+            return self._handle_booking_confirmation(user_message_lower, booking_data)
         
         else:
-            return self._handle_greeting(user_message_lower)
+            return self._handle_greeting(user_message_lower, booking_data)
     
-    def _handle_greeting(self, user_message):
+    def _handle_greeting(self, user_message, booking_data):
         """Handle initial greeting and service inquiry"""
         
         # Check for booking intent
         booking_keywords = ['book', 'schedule', 'meeting', 'demo', 'consultation', 'appointment']
         if any(keyword in user_message for keyword in booking_keywords):
-            service_list = "\n".join([f"• {info['emoji']} **{info['name']}** - {info['duration']} minutes" 
-                                     for info in SERVICES.values()])
-            
-            response = f"""
-Great! I can help you schedule a meeting. We offer the following services:
+            # Check if we already have basic info
+            if 'name' in booking_data and 'email' in booking_data:
+                # Already have info, go straight to service selection
+                service_list = "\n".join([f"• {info['emoji']} **{info['name']}** - {info['duration']} minutes" 
+                                         for info in SERVICES.values()])
+                
+                response = f"""
+Great {booking_data['name']}! Let's schedule a meeting.
 
 {service_list}
 
-Which service are you interested in?
-            """
-            return {
-                'message': response.strip(),
-                'next_state': 'service_selection'
-            }
+Which service would you like to book?
+                """
+                return {
+                    'message': response.strip(),
+                    'next_state': 'service_selection'
+                }
+            else:
+                # Need basic info first
+                return {
+                    'message': "Great! I'd love to help you schedule a meeting. First, may I have your name?",
+                    'next_state': 'collect_basic_info',
+                    'booking_data': {'interaction_type': 'booking'}
+                }
         
         # Check for service inquiry
-        service_keywords = ['service', 'offer', 'help', 'what do you do', 'consulting']
+        service_keywords = ['service', 'offer', 'help', 'what do you do', 'consulting', 'provide']
         if any(keyword in user_message for keyword in service_keywords):
             service_list = "\n".join([f"• {info['emoji']} **{info['name']}** - {info['description']}" 
                                      for info in SERVICES.values()])
@@ -88,90 +124,183 @@ We offer the following consulting services:
 
 {service_list}
 
-Would you like to book a meeting for any of these services?
+I'd be happy to send you more details via email. What's your name?
             """
             return {
                 'message': response.strip(),
-                'next_state': 'greeting'
+                'next_state': 'collect_basic_info',
+                'booking_data': {'interaction_type': 'inquiry'}
             }
         
         # General AI response using Groq
         ai_response = self._get_ai_response(user_message)
         
+        # Always try to collect contact info for follow-up
         return {
-            'message': ai_response + "\n\nWould you like to book a consultation? Just say 'book a meeting' to get started!",
-            'next_state': 'greeting'
+            'message': ai_response + "\n\nBy the way, I can send you more information via email. What's your name?",
+            'next_state': 'collect_basic_info',
+            'booking_data': {'interaction_type': 'general'}
         }
     
-    def _handle_info_collection(self, user_message, booking_data):
-        """Collect user information step by step"""
+    def _handle_basic_info_collection(self, user_message, booking_data):
+        """
+        Collect basic contact info (name + email) early in conversation
+        This ensures we capture leads even if they don't book
+        """
         
         # Step 1: Collect name
         if 'name' not in booking_data:
             name = self._extract_name(user_message)
             if name:
                 return {
-                    'message': f"Nice to meet you, {name}! What's your email address?",
-                    'next_state': 'collect_info',
+                    'message': f"Nice to meet you, {name}! And what's your email address?",
+                    'next_state': 'collect_basic_info',
                     'booking_data': {'name': name}
                 }
             else:
                 return {
                     'message': "I didn't catch your name. Could you please tell me your full name?",
-                    'next_state': 'collect_info'
+                    'next_state': 'collect_basic_info'
                 }
         
-        # Step 2: Collect email
+        # Step 2: Collect email and SAVE TO SHEET
         elif 'email' not in booking_data:
             email = self._extract_email(user_message)
             if email:
-                return {
-                    'message': f"Great! And what's your company name?",
-                    'next_state': 'collect_info',
-                    'booking_data': {'email': email}
+                # SAVE CONTACT IMMEDIATELY
+                contact_data = {
+                    'name': booking_data.get('name'),
+                    'email': email,
+                    'status': 'Lead',
+                    'source': 'Chatbot'
                 }
+                
+                if self.contact_storage:
+                    result = self.contact_storage.save_contact(contact_data)
+                    if result['success']:
+                        print(f"✅ Lead captured: {booking_data.get('name')} ({email})")
+                
+                # Now ask what they want to do
+                interaction_type = booking_data.get('interaction_type', 'general')
+                
+                if interaction_type == 'booking':
+                    # They wanted to book
+                    service_list = "\n".join([f"• {info['emoji']} **{info['name']}** - {info['duration']} minutes" 
+                                             for info in SERVICES.values()])
+                    
+                    response = f"""
+Perfect! Thanks {booking_data['name']}. 
+
+{service_list}
+
+Which service would you like to book?
+                    """
+                    return {
+                        'message': response.strip(),
+                        'next_state': 'service_selection',
+                        'booking_data': {'email': email}
+                    }
+                else:
+                    # They were just inquiring
+                    response = f"""
+Thanks {booking_data['name']}! I've got your email ({email}).
+
+Would you like to:
+1. Book a demo/consultation now
+2. Just get more information (we'll follow up via email)
+
+What would you prefer?
+                    """
+                    return {
+                        'message': response.strip(),
+                        'next_state': 'greeting',  # Go back to greeting to handle their choice
+                        'booking_data': {'email': email}
+                    }
             else:
                 return {
-                    'message': "Please provide a valid email address.",
-                    'next_state': 'collect_info'
+                    'message': "Please provide a valid email address (e.g., name@company.com)",
+                    'next_state': 'collect_basic_info'
                 }
         
-        # Step 3: Collect company
-        elif 'company' not in booking_data:
+        return {
+            'message': "Let me know how I can help you!",
+            'next_state': 'greeting'
+        }
+    
+    def _handle_booking_info_collection(self, user_message, booking_data):
+        """
+        Collect additional booking information (company, requirement)
+        This happens AFTER service is selected
+        """
+        
+        # Step 1: Collect company
+        if 'company' not in booking_data:
             company = user_message.strip()
+            
+            # Update contact in sheet with company info
+            if self.contact_storage and 'email' in booking_data:
+                contact_data = {
+                    'email': booking_data['email'],
+                    'company': company,
+                    'service_interest': SERVICES[booking_data['service']]['name'],
+                    'status': 'Interested'
+                }
+                self.contact_storage.save_contact(contact_data)
+            
             return {
-                'message': f"Perfect! Finally, could you briefly describe what you'd like to discuss or your requirement?",
-                'next_state': 'collect_info',
+                'message': f"Great! And could you briefly describe what you'd like to discuss in the meeting?",
+                'next_state': 'collect_booking_info',
                 'booking_data': {'company': company}
             }
         
-        # Step 4: Collect requirement and move to time selection
+        # Step 2: Collect requirement and move to time selection
         elif 'requirement' not in booking_data:
             requirement = user_message.strip()
+            
+            # Update contact in sheet with requirement
+            if self.contact_storage and 'email' in booking_data:
+                contact_data = {
+                    'email': booking_data['email'],
+                    'requirement': requirement,
+                    'status': 'Ready to Book'
+                }
+                self.contact_storage.save_contact(contact_data)
+            
             return {
-                'message': f"Thank you! I have all the information I need. Let me show you available time slots...",
+                'message': f"Perfect! Let me show you available time slots...",
                 'next_state': 'time_selection',
                 'booking_data': {'requirement': requirement}
             }
         
         return {
-            'message': "Something went wrong. Let's start over. What's your name?",
-            'next_state': 'collect_info'
-        }
-    
-    def _handle_confirmation(self, user_message):
-        """Handle post-booking conversation"""
-        
-        if any(word in user_message for word in ['yes', 'book', 'another', 'more']):
-            return {
-                'message': "Sure! What would you like to do?",
-                'next_state': 'greeting'
-            }
-        
-        return {
-            'message': "Thank you for using our service! Feel free to reach out if you need anything else. Have a great day! 👋",
+            'message': "Something went wrong. Let's start over.",
             'next_state': 'greeting'
         }
+    
+    def _handle_booking_confirmation(self, user_message, booking_data):
+        """
+        Handle booking confirmation before creating the calendar event
+        NEW STATE for confirmation
+        """
+        
+        yes_keywords = ['yes', 'confirm', 'book', 'proceed', 'correct', 'right', 'yep', 'sure']
+        no_keywords = ['no', 'cancel', 'change', 'wrong', 'nope', 'edit']
+        
+        if any(word in user_message for word in yes_keywords):
+            return {
+                'message': 'confirm_yes',  # Special flag for app.py to proceed with booking
+                'next_state': 'confirm_booking'
+            }
+        elif any(word in user_message for word in no_keywords):
+            return {
+                'message': "No problem! Let me show you the available time slots again so you can pick a different one.",
+                'next_state': 'time_selection'
+            }
+        else:
+            return {
+                'message': "Please reply with 'Yes' to confirm or 'No' to choose a different time slot.",
+                'next_state': 'confirm_booking'
+            }
     
     def _extract_name(self, text):
         """Extract name from text using simple heuristics"""
