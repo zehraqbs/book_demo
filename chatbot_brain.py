@@ -73,7 +73,13 @@ class ChatbotBrain:
     # MAIN ENTRY POINT
     # ─────────────────────────────────────────────────────────────────────────
 
-    def process_message(self, user_message: str, current_state: str, booking_data: dict) -> dict:
+    def process_message(
+        self,
+        user_message: str,
+        current_state: str,
+        booking_data: dict,
+        chat_history: list = None,
+    ) -> dict:
         """
         Process user message and return next action.
 
@@ -81,6 +87,8 @@ class ChatbotBrain:
             user_message:  Raw user input
             current_state: Current state in the conversation flow
             booking_data:  Accumulated booking data so far
+            chat_history:  Full Streamlit messages list. Used to build rolling
+                           context so Groq remembers recent conversation turns.
 
         Returns:
             dict with keys:
@@ -90,6 +98,9 @@ class ChatbotBrain:
               - matches:      (optional) List of product match dicts for UI rendering
         """
         user_lower = user_message.lower().strip()
+
+        # Build trimmed rolling history once — reused in any Groq call this turn
+        self._current_history = self._build_history_messages(chat_history or [])
 
         # ── PRODUCT Q&A INTERCEPT ──────────────────────────────────────────
         # At any state (except mid-booking confirmation), check if the user
@@ -403,7 +414,7 @@ Answer the user's question about QBS products professionally and concisely.
 If you're unsure about specific details, acknowledge that and offer to connect them with the right team.
 Keep your answer under 100 words."""
 
-        return self._call_groq(user_message, system_prompt)
+        return self._call_groq(user_message, system_prompt, history=self._current_history)
 
     # ─────────────────────────────────────────────────────────────────────────
     # GROQ AI
@@ -416,22 +427,36 @@ QBS builds enterprise software products: recruitment automation, field service m
 warehouse & supply chain systems, AI computer vision, RPA automation, quality control, 
 visitor management, authentication, invoicing, and maintenance management.
 Be friendly, professional, and concise. Keep responses under 80 words."""
-        return self._call_groq(user_message, system_prompt)
+        return self._call_groq(user_message, system_prompt, history=getattr(self, "_current_history", None))
 
-    def _call_groq(self, user_message: str, system_prompt: str) -> str:
-        """Make a Groq API call with the given system prompt."""
+    def _call_groq(self, user_message: str, system_prompt: str, history: list[dict] | None = None) -> str:
+        """
+        Make a Groq API call.
+
+        Args:
+            user_message:  Current user message
+            system_prompt: System instructions (may include RAG context)
+            history:       Optional rolling chat history from _build_history_messages()
+                           These are inserted between system prompt and current message
+                           so the LLM has short-term memory of recent turns.
+        """
         if not self.client:
             return (
                 "I'm here to help you find the right QBS product and book a demo. "
                 "What would you like to know?"
             )
         try:
+            messages = [{"role": "system", "content": system_prompt}]
+
+            # Insert rolling history turns (already trimmed/summarised)
+            if history:
+                messages.extend(history)
+
+            messages.append({"role": "user", "content": user_message})
+
             response = self.client.chat.completions.create(
                 model=self.model,
-                messages=[
-                    {"role": "system", "content": system_prompt},
-                    {"role": "user", "content": user_message},
-                ],
+                messages=messages,
                 temperature=CHATBOT_CONFIG.get('temperature', 0.7),
                 max_tokens=CHATBOT_CONFIG.get('max_tokens', 300),
             )
@@ -439,6 +464,103 @@ Be friendly, professional, and concise. Keep responses under 80 words."""
         except Exception as e:
             print(f"Groq error: {e}")
             return "I'm having trouble connecting right now. Please try again in a moment."
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # CONTEXT WINDOW MANAGEMENT — rolling summarised history
+    # ─────────────────────────────────────────────────────────────────────────
+
+    def _build_history_messages(self, raw_history: list[dict]) -> list[dict]:
+        """
+        Convert raw Streamlit chat history into a trimmed list of
+        {role, content} dicts safe to pass to Groq.
+
+        Strategy:
+          1. Take the last HISTORY_TURNS pairs (user + assistant each = 1 pair)
+          2. Strip HTML tags from assistant messages (they contain display HTML)
+          3. Truncate any single message longer than MAX_MSG_CHARS characters
+          4. If the total character count across all history still exceeds
+             SUMMARY_THRESHOLD, summarise the oldest half into one condensed
+             "assistant" message so the token count stays manageable.
+
+        This gives the LLM memory of recent exchanges without blowing the
+        context window, even in long conversations.
+        """
+        HISTORY_TURNS    = 6      # Keep last 6 turns (3 user + 3 assistant)
+        MAX_MSG_CHARS    = 400    # Truncate any single message beyond this
+        SUMMARY_THRESHOLD = 1800  # Total chars across history before we summarise
+
+        if not raw_history:
+            return []
+
+        # Only take last N turns
+        recent = raw_history[-(HISTORY_TURNS * 2):]
+
+        # Clean and truncate each message
+        cleaned = []
+        for msg in recent:
+            role    = msg.get("role", "user")
+            content = msg.get("content", "")
+
+            # Strip HTML tags from assistant messages
+            if role == "assistant":
+                import re
+                content = re.sub(r"<[^>]+>", " ", content)
+                content = re.sub(r"\s+", " ", content).strip()
+
+            # Truncate very long messages
+            if len(content) > MAX_MSG_CHARS:
+                content = content[:MAX_MSG_CHARS] + "…"
+
+            if content:
+                cleaned.append({"role": role, "content": content})
+
+        # If still too long, summarise the older half
+        total_chars = sum(len(m["content"]) for m in cleaned)
+        if total_chars > SUMMARY_THRESHOLD and len(cleaned) > 2:
+            half      = len(cleaned) // 2
+            old_msgs  = cleaned[:half]
+            keep_msgs = cleaned[half:]
+
+            summary_text = self._summarise_history(old_msgs)
+            summarised   = {"role": "assistant", "content": f"[Earlier conversation summary: {summary_text}]"}
+            cleaned      = [summarised] + keep_msgs
+
+        return cleaned
+
+    def _summarise_history(self, messages: list[dict]) -> str:
+        """
+        Ask Groq to produce a one-sentence summary of older conversation turns.
+        Falls back to a simple concatenation if Groq is unavailable.
+        """
+        if not self.client or not messages:
+            # Fallback: just join the content snippets
+            parts = [m["content"][:80] for m in messages]
+            return " | ".join(parts)
+
+        try:
+            combined = "\n".join(
+                f"{m['role'].capitalize()}: {m['content']}" for m in messages
+            )
+            response = self.client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {
+                        "role": "system",
+                        "content": (
+                            "Summarise the following conversation snippet in one concise sentence "
+                            "that captures the key topics discussed and any products mentioned. "
+                            "Be brief — under 60 words."
+                        ),
+                    },
+                    {"role": "user", "content": combined},
+                ],
+                temperature=0.3,
+                max_tokens=80,
+            )
+            return response.choices[0].message.content.strip()
+        except Exception as e:
+            print(f"Summary call failed: {e}")
+            return " | ".join(m["content"][:60] for m in messages)
 
     # ─────────────────────────────────────────────────────────────────────────
     # HELPERS

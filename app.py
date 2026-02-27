@@ -10,6 +10,7 @@ try:
     from chatbot_brain import ChatbotBrain
     from config import SERVICES, CALENDAR_MAPPING
     from products import PRODUCTS
+    # from email_service import send_booking_confirmation
     IMPORTS_OK = True
 except Exception as e:
     IMPORTS_OK = False
@@ -369,7 +370,8 @@ if prompt:
             response = st.session_state.chatbot.process_message(
                 prompt,
                 st.session_state.state,
-                st.session_state.booking
+                st.session_state.booking,
+                chat_history=st.session_state.messages,
             )
 
         # ── BOOKING CONFIRMATION ───────────────────────────────────────────
@@ -391,8 +393,9 @@ if prompt:
                 result = st.session_state.current_calendar.create_booking(st.session_state.booking)
 
                 if result['success']:
-                    # Update contact to Booked
                     service_key = st.session_state.booking['service']
+
+                    # Update contact to Booked in Google Sheets
                     if st.session_state.chatbot.contact_storage:
                         st.session_state.chatbot._save_contact({
                             'email': st.session_state.booking.get('email'),
@@ -404,6 +407,17 @@ if prompt:
                             'booking_id': result['event_id'],
                         })
 
+                    # Send confirmation email via SendGrid
+                    # email_result = send_booking_confirmation(
+                    #     booking_data=st.session_state.booking,
+                    #     calendar_event=result,
+                    # )
+                    # email_note = (
+                    #     "A confirmation email with your calendar invite has been sent to your inbox."
+                    #     if email_result['success']
+                    #     else "We couldn't send the confirmation email — please note your booking details above."
+                    # )
+
                     service = SERVICES[service_key]
                     confirm = (
                         f"✅ <strong>Booking confirmed!</strong><br><br>"
@@ -411,7 +425,8 @@ if prompt:
                         f"<strong>🕐 Time:</strong> {datetime.fromisoformat(slot['start']).strftime('%A, %B %d at %I:%M %p')}<br>"
                         f"<strong>⏱️ Duration:</strong> {service['duration']} minutes<br>"
                         f"<strong>📧 Email:</strong> {st.session_state.booking.get('email', 'N/A')}<br><br>"
-                        f"A calendar invitation will be sent shortly. Looking forward to meeting you!"
+                        f"📬 {email_note}<br><br>"
+                        f"Looking forward to meeting you!"
                     )
                     st.session_state.messages.append({"role": "assistant", "content": confirm})
                 else:
