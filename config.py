@@ -1,131 +1,229 @@
 # config.py
 """
-Configuration file for Chatbot Calendar System
-Centralized settings for easy modification and scaling
+Configuration file for QBS Chatbot Calendar System
+Centralized settings — modify here, everything else picks up the changes.
 """
 import os
 from dotenv import load_dotenv
 
-# Load environment variables from .env file
 load_dotenv()
 
-# Google Calendar API Configuration
+# ─────────────────────────────────────────────────────────────────────────────
+# GOOGLE CALENDAR
+# ─────────────────────────────────────────────────────────────────────────────
+
 SERVICE_ACCOUNT_FILE = os.getenv('SERVICE_ACCOUNT_FILE')
 CALENDAR_ID = os.getenv('CALENDAR_ID')
 SCOPES = ['https://www.googleapis.com/auth/calendar']
 TIMEZONE = 'Asia/Karachi'
 
-# ========== ADD THIS NEW SECTION ========== #
-# Multi-Calendar Mapping Configuration
+# Multi-calendar mapping
+# calendar_type in products.py maps to keys here ('zehra' or 'saleh')
 CALENDAR_MAPPING = {
-    'xource': {  # This matches your 'demo' service from SERVICES
-        'calendar_id': os.getenv('CALENDAR_ID'),  # Your original calendar
+    'zehra': {
+        'calendar_id': os.getenv('CALENDAR_ID'),
         'owner': 'Zehra',
-        'credentials_file': SERVICE_ACCOUNT_FILE  # Original credentials
+        'credentials_file': os.getenv('SERVICE_ACCOUNT_FILE'),
     },
-    'versye': {  # New product - you'll need to add to SERVICES later
-        'calendar_id': os.getenv('CALENDAR_ID_SALEH'),  # Add to .env file
+    'saleh': {
+        'calendar_id': os.getenv('CALENDAR_ID_SALEH'),
         'owner': 'Saleh',
-        'credentials_file': os.getenv('SERVICE_ACCOUNT_FILE_SALEH')  # Optional separate creds
-    }
+        'credentials_file': os.getenv('SERVICE_ACCOUNT_FILE_SALEH'),
+    },
 }
 
-# Default calendar (for backward compatibility)
-DEFAULT_CALENDAR_ID = CALENDAR_MAPPING['xource']['calendar_id']
+# ─────────────────────────────────────────────────────────────────────────────
+# SERVICES — maps product keys to bookable demo sessions
+# Each key must match a key in products.py PRODUCTS dict
+# calendar_type must match a key in CALENDAR_MAPPING above
+# ─────────────────────────────────────────────────────────────────────────────
 
-# Groq API Configuration
-GROQ_API_KEY = os.getenv('GROQ_API_KEY')
-
-# Contact Storage Configuration
-CONTACT_STORAGE = {
-    'enabled': True,  # Set to False to disable contact storage
-    'type': 'google_sheets',  # Currently only supports google_sheets
-    'spreadsheet_id': os.getenv('CONTACT_SPREADSHEET_ID'),  # Add to .env file
-}
-
-# Business Hours Configuration
-BUSINESS_HOURS = {
-    'start': 9,   # 9 AM
-    'end': 17,    # 5 PM
-    'timezone': TIMEZONE
-}
-
-# Service Definitions
-# Structure: Easy to add new services or modify existing ones
 SERVICES = {
-    # Current services (for Xource product)
-    'xource_demo': {
-        'name': 'Xource Demo',
-        'description': 'Live demonstration of Xource product',
+    # HR & Recruitment
+    'xource_ai': {
+        'name': 'Xource.ai Demo',
+        'description': 'AI-Powered Recruitment Platform',
         'duration': 60,
         'emoji': '🎯',
         'color': '3',
-        'calendar_type': 'xource'  # Books to Zehra's calendar
+        'calendar_type': 'zehra',
     },
-    'versye_demo': {
-        'name': 'Versye Demo', 
-        'description': 'Live demonstration of Versye product',
+    # Field Service Management
+    'fieldsteps': {
+        'name': 'Fieldsteps Demo',
+        'description': 'AI-Assisted Field Service Management Ecosystem',
         'duration': 60,
-        'emoji': '🚀',
-        'color': '7',
-        'calendar_type': 'versye'  # Books to Saleh's calendar
-    },
-    'consultation': {
-        'name': 'Free Consultation',
-        'description': 'Initial consultation to discuss your needs',
-        'duration': 30,
-        'emoji': '💬',
+        'emoji': '🔧',
         'color': '2',
-        'calendar_type': 'xource'  # Default to Xource team
-    }
+        'calendar_type': 'zehra',
+    },
+    # Operations & Workflow
+    'connect_qbs': {
+        'name': 'Connect QBS Demo',
+        'description': 'Unified Client Ticketing & Workflow Portal',
+        'duration': 60,
+        'emoji': '🎫',
+        'color': '5',
+        'calendar_type': 'zehra',
+    },
+    # Security & Identity
+    'lockkeyz': {
+        'name': 'Lockkeyz Demo',
+        'description': 'Smart Authentication & Secure Access Management',
+        'duration': 60,
+        'emoji': '🔐',
+        'color': '9',
+        'calendar_type': 'zehra',
+    },
+    # Security & Facilities
+    'oakenpass': {
+        'name': 'OakenPass Demo',
+        'description': 'Smart Visitor & Barrier Management System',
+        'duration': 60,
+        'emoji': '🏢',
+        'color': '6',
+        'calendar_type': 'zehra',
+    },
+    # Manufacturing & Quality
+    'tahaq': {
+        'name': 'TAHAQ Demo',
+        'description': 'End-to-End Quality Control & Evaluation System',
+        'duration': 60,
+        'emoji': '✅',
+        'color': '2',
+        'calendar_type': 'zehra',
+    },
+    # Warehouse & Supply Chain
+    'neuconnectz': {
+        'name': 'NeuConnectz Demo',
+        'description': 'Real-Time Warehouse & Supply Chain Control System',
+        'duration': 60,
+        'emoji': '📦',
+        'color': '8',
+        'calendar_type': 'zehra',
+    },
+    # Finance & Procurement
+    'waslhub_ai': {
+        'name': 'Waslhub.ai Demo',
+        'description': 'Intelligent Supplier Invoicing & Collaboration Platform',
+        'duration': 60,
+        'emoji': '💼',
+        'color': '5',
+        'calendar_type': 'zehra',
+    },
+    # Automation & RPA
+    'muntq': {
+        'name': 'MUNTQ Demo',
+        'description': 'Intelligent Low-Code Workflow Automation Platform',
+        'duration': 60,
+        'emoji': '⚙️',
+        'color': '1',
+        'calendar_type': 'zehra',
+    },
+    # Maintenance & Asset Management
+    'rebootz': {
+        'name': 'Rebootz Demo',
+        'description': 'Smart Maintenance Management & Asset Lifecycle Platform',
+        'duration': 60,
+        'emoji': '🔩',
+        'color': '6',
+        'calendar_type': 'zehra',
+    },
+    # AI Vision — Verseye (all → Saleh's calendar)
+    'verseye_industry': {
+        'name': 'Verseye Industry Demo',
+        'description': 'AI Computer Vision for Industrial Automation & Safety',
+        'duration': 60,
+        'emoji': '🏭',
+        'color': '7',
+        'calendar_type': 'saleh',
+    },
+    'verseye_retail': {
+        'name': 'Verseye Retail Demo',
+        'description': 'AI Computer Vision for Retail Analytics & Store Intelligence',
+        'duration': 60,
+        'emoji': '🛍️',
+        'color': '7',
+        'calendar_type': 'saleh',
+    },
+    'verseye_safety': {
+        'name': 'Verseye Safety Demo',
+        'description': 'AI-Powered Workplace Safety Monitoring & Compliance',
+        'duration': 60,
+        'emoji': '🦺',
+        'color': '7',
+        'calendar_type': 'saleh',
+    },
 }
 
-# Video Conferencing Configuration (For future use)
-VIDEO_CONFERENCE = {
-    'enabled': False,  # Set to True when ready to add video links
-    'provider': 'google_meet',  # Options: 'google_meet', 'jitsi', 'zoom', 'whereby'
-    'jitsi_domain': 'meet.jit.si',  # For Jitsi integration
-    'zoom_api_key': '',  # For Zoom integration
-    'whereby_room': ''  # For Whereby integration
-}
+# ─────────────────────────────────────────────────────────────────────────────
+# GROQ API
+# ─────────────────────────────────────────────────────────────────────────────
 
-# Email Configuration (For future use)
-EMAIL_CONFIG = {
-    'enabled': False,  # Set to True when ready to send emails
-    'smtp_server': 'smtp.gmail.com',
-    'smtp_port': 587,
-    'sender_email': '',
-    'sender_password': '',  # Use app password, not actual password
-}
+GROQ_API_KEY = os.getenv('GROQ_API_KEY')
 
-# Chatbot Behavior Configuration
-CHATBOT_CONFIG = {
-    'model': 'llama-3.1-8b-instant',  # Groq model
-    'temperature': 0.7,
-    'max_tokens': 200,
-    'enable_faq': False,  # Set to True when FAQ is implemented
-}
+# ─────────────────────────────────────────────────────────────────────────────
+# CONTACT STORAGE (Google Sheets)
+# ─────────────────────────────────────────────────────────────────────────────
 
-# FAQ Configuration (For future use)
-FAQ_DATABASE = {
-    'enabled': False,  # Set to True when implementing FAQ
-    'file_path': 'faq_data.json',  # Path to FAQ JSON file
-    'embedding_model': 'sentence-transformers',  # For semantic search
-}
-
-# Logging Configuration
-LOGGING = {
+CONTACT_STORAGE = {
     'enabled': True,
-    'log_file': 'chatbot.log',
-    'level': 'INFO'
+    'type': 'google_sheets',
+    'spreadsheet_id': os.getenv('CONTACT_SPREADSHEET_ID'),
 }
 
-# UI Configuration
+# ─────────────────────────────────────────────────────────────────────────────
+# BUSINESS HOURS
+# ─────────────────────────────────────────────────────────────────────────────
+
+BUSINESS_HOURS = {
+    'start': 9,   # 9 AM
+    'end': 17,    # 5 PM
+    'timezone': TIMEZONE,
+}
+
+# ─────────────────────────────────────────────────────────────────────────────
+# PRODUCT MATCHER (RAG settings)
+# ─────────────────────────────────────────────────────────────────────────────
+
+PRODUCT_MATCHER_CONFIG = {
+    'chroma_db_path': './chroma_db',
+    'collection_name': 'qbs_products',
+    'embedding_model': 'all-MiniLM-L6-v2',
+    'top_n_recommendations': 3,   # How many products to recommend
+    'top_n_qa_context': 2,        # How many products to pull context from for Q&A
+    'relevance_threshold': 0.6,   # Cosine distance threshold — above this = not relevant
+}
+
+# ─────────────────────────────────────────────────────────────────────────────
+# CHATBOT BEHAVIOUR
+# ─────────────────────────────────────────────────────────────────────────────
+
+CHATBOT_CONFIG = {
+    'model': 'llama-3.1-8b-instant',
+    'temperature': 0.7,
+    'max_tokens': 300,
+}
+
+# ─────────────────────────────────────────────────────────────────────────────
+# UI
+# ─────────────────────────────────────────────────────────────────────────────
+
 UI_CONFIG = {
-    'page_title': 'Consulting Chatbot',
+    'page_title': 'QBS Solutions Chatbot',
     'page_icon': '🤖',
     'primary_color': '#1f77b4',
     'success_color': '#4caf50',
     'warning_color': '#ff9800',
-    'error_color': '#f44336'
+    'error_color': '#f44336',
+}
+
+# ─────────────────────────────────────────────────────────────────────────────
+# LOGGING
+# ─────────────────────────────────────────────────────────────────────────────
+
+LOGGING = {
+    'enabled': True,
+    'log_file': 'chatbot.log',
+    'level': 'INFO',
 }
